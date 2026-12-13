@@ -1,68 +1,109 @@
-# dimse-engine
+# cpu_intensive_app
 
-C++ **C-STORE SCU** wrapper around DCMTK for Open Health Services.
+C++ sample for **performance engineering** experiments on Linux: generate CPU load and observe **thread concurrency** (spawn/kill, mutex-protected shared memory, RSS growth with live threads).
 
-Design: [`../designs/dimse-engine.md`](../designs/dimse-engine.md)
+Both modes run until **Ctrl+C**.
 
 ## Prerequisites
 
-- C++17 compiler (`g++` / `clang++`)
-- CMake ≥ 3.16
-- DCMTK already built and installed as **shared libraries** at `$DCMTK_LIB`
+- C++17 compiler (`g++` or `clang++`)
+- CMake ≥ 3.16 (preferred), **or** GNU Make
+- `pthread`
 
-```
-$DCMTK_LIB/
-  include/dcmtk/...
-  lib/libofstd.so
-  lib/liboflog.so
-  lib/libdcmdata.so
-  lib/libdcmnet.so
-  ...
-```
+## Compile
 
-## Build (does not compile DCMTK)
+From the project root (`cpu_intensive_app/`):
 
 ```bash
-export DCMTK_LIB=/path/to/your/dcmtk/install
-cd dimse-engine
 ./scripts/build.sh
 ```
 
-Binary: `build/dimse-engine` (rpath points at `$DCMTK_LIB/lib`).
+This configures CMake into `build/` and compiles `build/cpu_intensive_app`.
 
-## Run
+Equivalent:
 
 ```bash
-./build/dimse-engine \
-  --host 127.0.0.1 \
-  --port 11112 \
-  --calling-ae OHS-SCU \
-  --called-ae STORESCP \
-  --file /path/to/instance.dcm
+./scripts/run.sh build
+```
+
+Or CMake directly:
+
+```bash
+cmake -S . -B build
+cmake --build build -j"$(nproc)"
+```
+
+Or Make:
+
+```bash
+make
+```
+
+Binary: `build/cpu_intensive_app`
+
+## Run (start script)
+
+`scripts/run.sh` is the start script. Use its **help** command first:
+
+```bash
+./scripts/run.sh help
+```
+
+Same as `./scripts/run.sh -h` or `./scripts/run.sh --help`. Running it with no arguments also prints help.
+
+If the binary is missing, `cpu` and `concurrency` build it automatically.
+
+### CPU load
+
+Spawns `<intensity>` busy-loop worker threads. Higher intensity → more threads → higher CPU use.
+
+```bash
+./scripts/run.sh cpu 4
+```
+
+### Thread concurrency
+
+Ramps live threads between `<min_threads>` and `<max_threads>`. Each worker gets a unique id, a private memory slab (RSS tracks live thread count), and reads/writes a **mutex-protected** shared counter.
+
+```bash
+./scripts/run.sh concurrency 2 8
+./scripts/run.sh concurrency 2 8 2000 1048576
+./scripts/run.sh -c 4 16 1000 2097152
+```
+
+| Argument | Meaning | Default |
+|----------|---------|---------|
+| `min_threads` | Lower bound of live workers | required |
+| `max_threads` | Upper bound (`>= min_threads`) | required |
+| `dwell_ms` | How long to hold each thread count | `1500` |
+| `bytes_per_thread` | Private slab size per live thread | `1048576` (1 MiB) |
+
+### Pass-through to the binary
+
+```bash
+./scripts/run.sh -- 4
+./scripts/run.sh -- --concurrency 2 8
+```
+
+## Run the binary directly
+
+```bash
+./build/cpu_intensive_app 4
+./build/cpu_intensive_app --concurrency 2 8
+./build/cpu_intensive_app --concurrency 2 8 2000 1048576
+./build/cpu_intensive_app -h
 ```
 
 ## Layout
 
 | Path | Role |
 |------|------|
-| `include/ohs/dimse/` | Public headers (no DCMTK types) |
-| `src/cstore_scu.cpp` | DCMTK `DcmStorageSCU` implementation |
-| `src/main.cpp` | Phase 1 CLI harness |
-| `scripts/build.sh` | CMake configure + build |
-| `CMakeLists.txt` | Links shared libs from `$DCMTK_LIB` |
-
-
-## Design Steps 
-
-1. one single image passed 
-2. multiple images passed 
-3. read images 
-4. Validate images are they dicom file or not 
-5. Get Network Credentials of the SCP IP , AETITLE , PORT 
-6. Perform dicom association 
-7. Prepare presenttion context 
-8. or use library methods to do so 
-9. set configurations for the association 
-10. dicom association 
-11. Cstore 
-12. dicom assoication release  
+| `src/main.cpp` | CLI: CPU-load vs `--concurrency` |
+| `src/cpu_load.cpp` | Busy-loop workers (`CpuLoadSimulator`) |
+| `include/cpu_load.hpp` | CPU-load API |
+| `src/thread_concurrency.cpp` | Variable threads, mutex, per-thread memory |
+| `include/thread_concurrency.hpp` | Concurrency API |
+| `scripts/build.sh` | CMake configure + compile |
+| `scripts/run.sh` | Start script (help, cpu, concurrency, build) |
+| `CMakeLists.txt` | CMake build |
+| `Makefile` | Alternate Make build |
