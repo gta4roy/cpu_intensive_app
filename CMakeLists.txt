@@ -41,6 +41,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_executable(cpu_intensive_app
   src/main.cpp
   src/cpu_load.cpp
+  src/thread_concurrency.cpp
 )
 
 target_include_directories(cpu_intensive_app
